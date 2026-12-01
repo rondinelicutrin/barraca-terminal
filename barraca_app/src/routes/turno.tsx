@@ -426,7 +426,8 @@ function ProductRow({ product, item: itemProp }: { product: ReturnType<typeof ge
     const f = chegadaForaDoNormal(state, state.turnoAtivo, product.id, n);
     if (!f) return;
     const r = prompt(`Chegaram ${fmtQ(n)} ${product.name}?\n\n` +
-      (f.nunca ? `Normalmente não chega ${product.name} neste período.` : `O normal neste período é chegar até ${fmtQ(f.normalAte)}.`) +
+      (f.poucosCopos ? `Chegada de copos menor que 40. Confira se não faltou um número (ex.: 10 em vez de 100).`
+        : f.nunca ? `Normalmente não chega ${product.name} neste período.` : `O normal neste período é chegar até ${fmtQ(f.normalAte)}.`) +
       `\n\nDigite a quantidade de novo para confirmar:`);
     const conf = r == null ? NaN : (product.decimal ? parseBR(r) : parseInt2(r));
     if (r == null || r.trim() === "" || conf !== n) {
