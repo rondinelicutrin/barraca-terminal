@@ -4,9 +4,11 @@
 //    → o app pede para RECONTAR esses produtos antes de fechar (sem valores em R$);
 // B) chegada fora do normal: pede para confirmar a quantidade digitando de novo.
 //    Copos ficam de fora: chegam em pacotes grandes (300ml: 100; 400ml e 500ml: 50) e, como às vezes vêm com
-//    defeito, são contados um por um — qualquer quantidade é normal.
+//    defeito, são contados um por um. Versão 70: chegada de copos MENOR QUE 40 pede confirmação (um dígito
+//    a menos muda muito o fechamento, ex.: 10 em vez de 100).
 
 const SEM_CONFERIR_CHEGADA = new Set(["cc_300", "cc_400", "cc_500"]);
+export const MIN_CHEGADA_COPOS = 40;
 import { vendeu, getAllProducts, type State, type Turno } from "@/lib/store";
 import { somarDias } from "@/lib/folha";
 
@@ -50,9 +52,10 @@ export function vendasForaDoNormal(state: State, t: Turno): ForaDoNormal[] {
 }
 
 // Chegada fora do normal neste período: produto que nunca recebe nesse período, ou quantidade bem acima
-export function chegadaForaDoNormal(state: State, t: Turno, pid: string, n: number): { nunca: boolean; normalAte: number } | null {
+export function chegadaForaDoNormal(state: State, t: Turno, pid: string, n: number): { nunca: boolean; normalAte: number; poucosCopos?: boolean } | null {
   if (!(n > 0)) return null;
-  if (SEM_CONFERIR_CHEGADA.has(pid)) return null; // copos: qualquer quantidade é normal
+  // copos: só confere chegada menor que 40 (acima disso, qualquer quantidade é normal)
+  if (SEM_CONFERIR_CHEGADA.has(pid)) return n < MIN_CHEGADA_COPOS ? { nunca: false, normalAte: 0, poucosCopos: true } : null;
   const am = amostras(state, t, pid, "chegada");
   if (am.length < MIN_AMOSTRAS) return null;
   const comChegada = am.filter((x) => x > 0);
