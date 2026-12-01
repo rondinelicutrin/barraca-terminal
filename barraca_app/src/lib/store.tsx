@@ -1466,6 +1466,19 @@ export function arrecadadoTurno(t: Turno): number {
   return dinheiro + moedas + (c.pix || 0) + (c.voucher || 0) + maq1 + maq2;
 }
 
+// Versão 71: total vendido no turno pelas formas de pagamento (é o mesmo valor do Arrecadado):
+// dinheiro (final − caixa anterior + saídas pagas com o dinheiro), cartões (maquininhas), pix e moedas (variação)
+export interface VendasDoTurno { dinheiro: number; saidas: number; cartoes: number; pix: number; moedas: number; total: number }
+export function vendasDoTurno(t: Turno): VendasDoTurno {
+  const c = t.caixa;
+  const saidas = totalSaidas(t);
+  const dinheiro = (c.dinheiroFinal || 0) - (c.caixaFimPrev || 0) + saidas;
+  const cartoes = realMaq(c.maq1, t.shift) + (c.maq2Ativa ? realMaq(c.maq2, t.shift) : 0);
+  const pix = (c.pix || 0) + (c.voucher || 0);
+  const moedas = (c.moedasFinal || 0) - (c.moedasInicial || 0);
+  return { dinheiro, saidas, cartoes, pix, moedas, total: dinheiro + cartoes + pix + moedas };
+}
+
 export interface ResumoPagamentos {
   dinheiro: number;
   moedas: number;

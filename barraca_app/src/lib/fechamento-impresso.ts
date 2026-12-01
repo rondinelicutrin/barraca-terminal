@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf";
-import { vendeu, getAllProducts, valorConsumoPonto, valoresConsumoPonto, type State, type Turno } from "./store";
+import { vendeu, getAllProducts, valorConsumoPonto, valoresConsumoPonto, vendasDoTurno, type State, type Turno, type VendasDoTurno } from "./store";
 import { EXCLUIR_DO_TOTAL_PASTEL, type Product } from "./products";
 import { BRL, shiftLabel } from "./format";
 import { montarRelatorioSobras, type RelatorioSobras } from "./relatorio-sobras";
@@ -35,6 +35,7 @@ export interface FechamentoImpresso {
   turnoNome: string;               // Manhã / Tarde / Noite (sem emoji)
   grupos: GrupoProdutos[];
   totalVendido: number;            // soma da coluna Valor R$
+  vendas: VendasDoTurno;           // total vendido no turno pelas formas de pagamento (versão 71, só no do dono)
   consumoFuncionarios: ConsumoPessoa[];
   arquivoBase: string;
   completo: boolean;               // false = versão do funcionário (às cegas)
@@ -107,7 +108,7 @@ export function montarFechamentoImpresso(turno: Turno, state: State, completo = 
   const consumoFuncionarios = consumoPorPessoaDoTurno(turno, state).filter((c) => c.itens !== "");
 
   return {
-    base, turnoNome: shiftLabel(turno.shift).replace(/^[^\p{L}]+/u, ""), grupos, totalVendido, consumoFuncionarios,
+    base, turnoNome: shiftLabel(turno.shift).replace(/^[^\p{L}]+/u, ""), grupos, totalVendido, vendas: vendasDoTurno(turno), consumoFuncionarios,
     arquivoBase: `fechamento-${turno.date}-${turno.shift}`, completo,
   };
 }
@@ -174,7 +175,7 @@ export function gerarFechamentoPdfDoc(f: FechamentoImpresso): jsPDF {
   const nConsumo = Math.max(1, f.consumoFuncionarios.length);
   // Altura de uma linha (pt): começa em 11 e diminui se não couber numa folha
   const fixas = 3 + 8 + 2 + maq.linhas.length + nConsumo + 1; // linhas fora da tabela de produtos
-  const disponivel = H - M * 2 - 70 - 5 * 18; // tirando título e títulos das seções
+  const disponivel = H - M * 2 - 70 - 5 * 18 - (f.completo ? 42 : 0); // tirando título, títulos das seções e o quadro do total vendido
   const lh = Math.max(6.5, Math.min(11, disponivel / (nLinhasProdutos + fixas)));
   const fs = Math.max(5.5, Math.min(8.5, lh * 0.78));
   const texto = (t: string, x: number, y: number, o?: { align?: "right" | "left"; bold?: boolean; cor?: number; size?: number }) => {
@@ -240,6 +241,19 @@ export function gerarFechamentoPdfDoc(f: FechamentoImpresso): jsPDF {
     }
   }
   y = Math.max(y1, y2) + 6;
+
+  // Versão 71 (só no do dono): TOTAL VENDIDO NO TURNO em destaque, com as formas de pagamento
+  if (f.completo) {
+    const v = f.vendas;
+    doc.setFillColor(232, 244, 236); doc.setDrawColor(30, 130, 70); doc.setLineWidth(1);
+    doc.roundedRect(M, y - 4, larg, 36, 3, 3, "FD"); doc.setLineWidth(0.57);
+    texto("TOTAL VENDIDO NO TURNO", M + 8, y + 10, { bold: true, size: 11, cor: 20 });
+    texto(reais(v.total), M + larg - 8, y + 10, { bold: true, size: 13, align: "right", cor: 20 });
+    const partes = [`Dinheiro ${reais(v.dinheiro)}${v.saidas > 0.004 ? ` (com ${reais(v.saidas)} de saídas)` : ""}`,
+      `Cartões ${reais(v.cartoes)}`, `Pix ${reais(v.pix)}`, `Moedas ${reais(v.moedas)}`];
+    texto(partes.join("   ·   "), M + 8, y + 24, { size: 7.5, cor: 70 });
+    y += 42;
+  }
 
   // 3- Maquininhas
   y = titulo(sec("Maquininhas"), y);
@@ -341,6 +355,10 @@ export function linhasFechamentoCsv(f: FechamentoImpresso): (string | number)[][
     ...(f.completo ? [
       [sec("RESULTADO DO TURNO"), "Valor (R$)"],
       ["Esperado", v(r.esperado)], ["Arrecadado", v(r.arrecadado)], ["Diferença", v(r.diferenca)], ["Situação", s(r.situacao)],
+      [],
+      ["TOTAL VENDIDO NO TURNO", v(f.vendas.total)],
+      [f.vendas.saidas > 0.004 ? `Dinheiro (sem o caixa anterior; com ${f.vendas.saidas.toFixed(2)} de saídas)` : "Dinheiro (sem o caixa anterior)", v(f.vendas.dinheiro)],
+      ["Cartões (maquininhas)", v(f.vendas.cartoes)], ["Pix", v(f.vendas.pix)], ["Moedas", v(f.vendas.moedas)],
       [],
     ] : [
       ...(temFaltaNoCaixa(r.diferenca) ? [[`⚠ ${ALERTA_FALTA[0]}`], [ALERTA_FALTA[1]]] : [[AVISO_AS_CEGAS]]),

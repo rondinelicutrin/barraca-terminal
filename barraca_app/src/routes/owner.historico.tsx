@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Shell, TopBar, BottomNav } from "@/components/Shell";
-import { useStore, getAllProducts, esperadoTurno, arrecadadoTurno, statusTurno, ordenarTurnos, veResultadoCaixa,
+import { useStore, getAllProducts, esperadoTurno, arrecadadoTurno, vendasDoTurno, statusTurno, ordenarTurnos, veResultadoCaixa,
   buscarTurnosAbertosPorEngano, restaurarFechamento, buscarTurnoAberto, buscarHistoricoDesde, type TurnoAbertoPorEngano } from "@/lib/store";
 import { BRL, formatDateBR, shiftLabel } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -170,6 +170,7 @@ function Historico() {
           const esp = esperadoTurno(t, products);
           const status = statusTurno(t, products);
           const diff = arrec - esp;
+          const vendas = vendasDoTurno(t);
           const consumoTotal = Object.values(t.items).reduce((s, it) => s + (it.consumo || 0), 0);
           return (
             <Fragment key={t.id}>
@@ -191,7 +192,17 @@ function Historico() {
                 </div>
               </div>
               <div className="text-xs text-muted-foreground mono mt-1">
-                {t.employee} · Arr {BRL(arrec)} · Esp {BRL(esp)} · Cons {consumoTotal}
+                {t.employee} · Esp {BRL(esp)} · Cons {consumoTotal}
+              </div>
+              {/* Versão 71: total vendido no turno (dinheiro sem o caixa anterior + cartões + pix + moedas) */}
+              <div className="mt-1.5 bg-success/10 border border-success/30 rounded-md px-2 py-1.5" data-total-vendido>
+                <div className="flex justify-between items-baseline text-sm">
+                  <span className="font-semibold">💰 Total vendido</span>
+                  <span className="mono font-bold text-success">{BRL(vendas.total)}</span>
+                </div>
+                <div className="text-[10px] text-muted-foreground mono">
+                  Dinheiro {BRL(vendas.dinheiro)} · Cartões {BRL(vendas.cartoes)} · Pix {BRL(vendas.pix)} · Moedas {BRL(vendas.moedas)}
+                </div>
               </div>
               <div className="text-xs mono mt-0.5">
                 <span className="text-muted-foreground">Diferença: </span>
