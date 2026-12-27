@@ -13,7 +13,7 @@ import { gerarRelatorioPdf, type PdfSection } from "@/lib/pdf";
 import { baixarCsv } from "@/lib/csv";
 import {
   TURNOS, linhasDoPeriodo, totaisGerais, liquidoDoPeriodo, malotesDoPeriodo, porFuncionario, porTipoTurno, matrizFuncTurno,
-  agruparPor, sobrasPorProduto, consumoPorFuncionario, faturamentoJanelas, rotuloPeriodo, addDias, diasEntre,
+  agruparPor, sobrasPorProduto, consumoPorFuncionario, faturamentoJanelas, rotuloPeriodo, addDias, diasEntre, gastoComFuncionarios,
   type ModoAgrupar,
 } from "@/lib/gestao";
 import { useFiltro } from "@/lib/filtros";
@@ -74,6 +74,8 @@ function GestaoPage() {
   const grupos = useMemo(() => agruparPor(linhas, modo), [linhas, modo]);
   const sobrasProd = useMemo(() => sobrasPorProduto(state, linhas), [state, linhas]);
   const consumo = useMemo(() => consumoPorFuncionario(state, from, to), [state, from, to]);
+  const gasto = useMemo(() => gastoComFuncionarios(state, from, to), [state, from, to]);
+  const pctGasto = tot.bruto > 0 ? (gasto.total.aReceber / tot.bruto) * 100 : null;
   const janelas = useMemo(() => faturamentoJanelas(state, hoje), [state, hoje]);
 
   // Período anterior, do mesmo tamanho, para comparar
@@ -123,6 +125,15 @@ function GestaoPage() {
       colunas: ["Forma", "Valor"],
       linhas: liq.formas.map((f) => [f.nome, BRL(f.valor)]),
       barras: liq.formas.map((f) => ({ label: f.nome, value: f.valor, valueText: BRL(f.valor) })),
+    });
+    s.push({
+      titulo: "Quanto cada funcionário recebe no período",
+      colunas: ["Funcionário", "Dias", "Horas", "Salário", "Transp.", "Refeição", "Adicionais", "Consumo", "Descontos", "A receber"],
+      linhas: gasto.linhas.map((g) => [g.nome, g.dias, g.horas.toFixed(1).replace(".", ","), BRL(g.salario), BRL(g.transporte), BRL(g.refeicao),
+        BRL(g.adicional), `− ${BRL(g.consumo)}`, `− ${BRL(g.desconto)}`, BRL(g.aReceber)]),
+      barras: gasto.linhas.map((g) => ({ label: g.nome, value: g.aReceber, valueText: BRL(g.aReceber) })),
+      total: ["TOTAL", gasto.total.dias, gasto.total.horas.toFixed(1).replace(".", ","), BRL(gasto.total.salario), BRL(gasto.total.transporte),
+        BRL(gasto.total.refeicao), BRL(gasto.total.adicional), `− ${BRL(gasto.total.consumo)}`, `− ${BRL(gasto.total.desconto)}`, BRL(gasto.total.aReceber)],
     });
     s.push({
       titulo: "Vendas por funcionário (turnos que fechou)",
@@ -367,6 +378,45 @@ function GestaoPage() {
         )}
 
         {/* ───────── FUNCIONÁRIOS ───────── */}
+        {/* Versão 72: gasto com cada funcionário no período (aparece mesmo sem turnos fechados) */}
+        {aba === "funcionarios" && (
+          <Card titulo="💰 Quanto cada funcionário recebe no período">
+            <p className="text-[11px] text-muted-foreground mb-2">
+              Mesmo cálculo da folha de pagamento: salário (horas e diárias) + transporte + refeição + adicionais − consumo − descontos.
+              Use o botão <b>Este mês</b> lá em cima para ver o mês.
+            </p>
+            {gasto.linhas.length === 0 ? <Vazio /> : (
+              <div className="space-y-2" id="gasto-funcionarios">
+                {gasto.linhas.map((g) => (
+                  <div key={g.username} className="bg-background border border-border rounded-lg p-2.5">
+                    <div className="flex justify-between items-baseline">
+                      <span className="text-sm font-semibold">{g.nome}</span>
+                      <span className="mono text-sm font-bold text-primary">{BRL(g.aReceber)}</span>
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">{g.dias} {g.dias === 1 ? "dia" : "dias"} · {g.horas.toFixed(1).replace(".", ",")} h</div>
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] mt-1 mono">
+                      <span className="flex justify-between"><span className="text-muted-foreground">Salário</span>{BRL(g.salario)}</span>
+                      <span className="flex justify-between"><span className="text-muted-foreground">Transporte</span>{BRL(g.transporte)}</span>
+                      <span className="flex justify-between"><span className="text-muted-foreground">Refeição</span>{BRL(g.refeicao)}</span>
+                      <span className="flex justify-between"><span className="text-muted-foreground">Adicionais</span>{BRL(g.adicional)}</span>
+                      <span className="flex justify-between"><span className="text-muted-foreground">Consumo</span><span className="text-destructive">− {BRL(g.consumo)}</span></span>
+                      <span className="flex justify-between"><span className="text-muted-foreground">Descontos</span><span className="text-destructive">− {BRL(g.desconto)}</span></span>
+                    </div>
+                  </div>
+                ))}
+                <div className="flex justify-between items-baseline border-t border-border pt-2">
+                  <span className="text-sm font-semibold">Total com funcionários</span>
+                  <span className="mono text-base font-bold" id="gasto-total">{BRL(gasto.total.aReceber)}</span>
+                </div>
+                {pctGasto != null && (
+                  <div className="text-[11px] text-muted-foreground">
+                    É {pctGasto.toFixed(1).replace(".", ",")}% do arrecadado no período ({BRL(tot.bruto)}).
+                  </div>
+                )}
+              </div>
+            )}
+          </Card>
+        )}
         {aba === "funcionarios" && !semDados && (
           <>
             <Card titulo="Vendas por funcionário (turnos que fechou)">
