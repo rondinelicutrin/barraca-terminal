@@ -378,7 +378,7 @@ function GestaoPage() {
         )}
 
         {/* ───────── FUNCIONÁRIOS ───────── */}
-        {/* Versão 72: gasto com cada funcionário no período (aparece mesmo sem turnos fechados) */}
+        {/* Versão 71: gasto com cada funcionário no período (aparece mesmo sem turnos fechados) */}
         {aba === "funcionarios" && (
           <Card titulo="💰 Quanto cada funcionário recebe no período">
             <p className="text-[11px] text-muted-foreground mb-2">

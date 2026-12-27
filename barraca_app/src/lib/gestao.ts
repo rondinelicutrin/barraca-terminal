@@ -146,7 +146,7 @@ export function meuCaixa(state: State) {
 // Bruto x líquido do período, usando a mesma regra do menu Pagamentos:
 // líquido = dinheiro (+ inclusões − retiradas) + moedas + pix + voucher + cada maquininha (− taxa − pagamentos).
 // Inclusões de dinheiro não são venda: entram no líquido, mas não no bruto.
-// Versão 72: quanto cada funcionário recebe no período (mesmo cálculo da folha de pagamento da Equipe):
+// Versão 71: quanto cada funcionário recebe no período (mesmo cálculo da folha de pagamento da Equipe):
 // salário (horas × valor da hora + diárias) + transporte + refeição + adicionais − consumo − descontos.
 // "custo" é o que sai do bolso do dono antes de descontar o consumo (o consumo volta como produto vendido).
 export interface GastoFuncionario {
