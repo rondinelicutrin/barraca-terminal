@@ -19,7 +19,7 @@ import {
 import { useFiltro } from "@/lib/filtros";
 import { MeuCaixa } from "@/components/MeuCaixa";
 import { ehSemanaInteira, NavegarSemana } from "@/components/PeriodoComSemana";
-import { inicioSemana, fimSemana } from "@/lib/folha";
+import { inicioSemana, fimSemana, calcularFolha, pontosDoPeriodo } from "@/lib/folha";
 
 export const Route = createFileRoute("/owner/gestao")({
   component: GestaoPage,
@@ -75,6 +75,15 @@ function GestaoPage() {
   const sobrasProd = useMemo(() => sobrasPorProduto(state, linhas), [state, linhas]);
   const consumo = useMemo(() => consumoPorFuncionario(state, from, to), [state, from, to]);
   const janelas = useMemo(() => faturamentoJanelas(state, hoje), [state, hoje]);
+  // Quanto cada funcionário recebe no período (mesma conta da folha semanal)
+  const folhas = useMemo(() => state.funcionarios
+    .map((f) => {
+      const c = calcularFolha(state, f, pontosDoPeriodo(state, f.username, from, to), from, to);
+      return { nome: f.nome, dias: c.diasTrabalhados, horas: c.horas, ganhos: c.bruto + c.transp + c.ref + c.adicional, descontos: c.consumo + c.desconto, recebe: c.liquido };
+    })
+    .filter((r) => r.dias > 0 || r.ganhos > 0 || r.descontos > 0)
+    .sort((a, b) => b.recebe - a.recebe), [state, from, to]);
+  const totalFolha = folhas.reduce((s, r) => s + r.recebe, 0);
 
   // Período anterior, do mesmo tamanho, para comparar
   const anterior = useMemo(() => {
@@ -129,6 +138,13 @@ function GestaoPage() {
       colunas: ["Funcionário", "Turnos", "Vendas", "Média/turno"],
       linhas: funcs.map((f) => [f.nome, f.turnos, BRL(f.vendas), BRL(f.media)]),
       barras: funcs.map((f) => ({ label: f.nome, value: f.vendas, valueText: BRL(f.vendas) })),
+    });
+    s.push({
+      titulo: "Gasto com funcionários (valor a receber no período)",
+      colunas: ["Funcionário", "Dias", "Horas", "Ganhos", "Descontos", "Recebe"],
+      linhas: folhas.map((r) => [r.nome, r.dias, r.horas.toFixed(1), BRL(r.ganhos), BRL(r.descontos), BRL(r.recebe)]),
+      barras: folhas.map((r) => ({ label: r.nome, value: r.recebe, valueText: BRL(r.recebe) })),
+      total: ["TOTAL", folhas.reduce((s, r) => s + r.dias, 0), folhas.reduce((s, r) => s + r.horas, 0).toFixed(1), BRL(folhas.reduce((s, r) => s + r.ganhos, 0)), BRL(folhas.reduce((s, r) => s + r.descontos, 0)), BRL(totalFolha)],
     });
     s.push({
       titulo: "Caixa por turno (manhã / tarde / noite)",
@@ -367,6 +383,19 @@ function GestaoPage() {
         )}
 
         {/* ───────── FUNCIONÁRIOS ───────── */}
+        {aba === "funcionarios" && (
+          <Card titulo="💰 Gasto com funcionários no período">
+            <p className="text-[11px] text-muted-foreground mb-1">
+              Quanto cada um recebe ({formatDateBR(from)} a {formatDateBR(to)}): horas, diárias, transporte, refeição e adicionais, menos consumo e descontos. Para o mês, toque em "Este mês".
+            </p>
+            <div className="text-sm">Total: <span className="mono font-semibold">{BRL(totalFolha)}</span></div>
+            <Tabela
+              cab={["Funcionário", "Dias", "Ganhos", "Desc.", "Recebe"]}
+              linhas={folhas.map((r) => [r.nome, r.dias, BRL(r.ganhos), BRL(r.descontos), <span className="font-semibold">{BRL(r.recebe)}</span>])}
+            />
+          </Card>
+        )}
+
         {aba === "funcionarios" && !semDados && (
           <>
             <Card titulo="Vendas por funcionário (turnos que fechou)">
