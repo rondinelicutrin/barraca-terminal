@@ -5,6 +5,7 @@ import {
   totalSaidas, type State, type Turno, type ShiftKey,
 } from "@/lib/store";
 import { EXCLUIR_DO_TOTAL_PASTEL } from "@/lib/products";
+import { calcularFolha, pontosDoPeriodo } from "@/lib/folha";
 
 export const TURNOS: ShiftKey[] = ["manha", "tarde", "noite"];
 export const TOLERANCIA = 0.5; // mesma tolerância do status OK/Falta
@@ -145,6 +146,34 @@ export function meuCaixa(state: State) {
 // Bruto x líquido do período, usando a mesma regra do menu Pagamentos:
 // líquido = dinheiro (+ inclusões − retiradas) + moedas + pix + voucher + cada maquininha (− taxa − pagamentos).
 // Inclusões de dinheiro não são venda: entram no líquido, mas não no bruto.
+// Versão 71: quanto cada funcionário recebe no período (mesmo cálculo da folha de pagamento da Equipe):
+// salário (horas × valor da hora + diárias) + transporte + refeição + adicionais − consumo − descontos.
+// "custo" é o que sai do bolso do dono antes de descontar o consumo (o consumo volta como produto vendido).
+export interface GastoFuncionario {
+  nome: string; username: string; dias: number; horas: number;
+  salario: number; transporte: number; refeicao: number; adicional: number; consumo: number; desconto: number;
+  custo: number; aReceber: number;
+}
+export function gastoComFuncionarios(state: State, from: string, to: string) {
+  const linhas: GastoFuncionario[] = [];
+  for (const f of state.funcionarios) {
+    const c = calcularFolha(state, f, pontosDoPeriodo(state, f.username, from, to), from, to);
+    if (c.dias.length === 0 && c.consumo === 0 && c.adicional === 0 && c.desconto === 0) continue;
+    linhas.push({
+      nome: f.nome, username: f.username, dias: c.diasTrabalhados, horas: c.horas,
+      salario: c.bruto, transporte: c.transp, refeicao: c.ref, adicional: c.adicional, consumo: c.consumo, desconto: c.desconto,
+      custo: c.bruto + c.transp + c.ref + c.adicional - c.desconto, aReceber: c.liquido,
+    });
+  }
+  linhas.sort((a, b) => b.aReceber - a.aReceber || a.nome.localeCompare(b.nome));
+  const soma = (k: keyof GastoFuncionario) => linhas.reduce((s, l) => s + (l[k] as number), 0);
+  return {
+    linhas,
+    total: { dias: soma("dias"), horas: soma("horas"), salario: soma("salario"), transporte: soma("transporte"), refeicao: soma("refeicao"),
+      adicional: soma("adicional"), consumo: soma("consumo"), desconto: soma("desconto"), custo: soma("custo"), aReceber: soma("aReceber") },
+  };
+}
+
 export function liquidoDoPeriodo(state: State, from: string, to: string) {
   const r = resumoPagamentos(state.historico, from, to);
   const doPeriodo = state.retiradas.filter((x) => x.date >= from && x.date <= to);
