@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { gerarRelatorioPdf } from "@/lib/pdf";
 import { baixarCsv } from "@/lib/csv";
 import { paresCompensados, resumoPerdaReal, periodosPerdaReal } from "@/lib/perda-real";
+import { recontagensDoTurno } from "@/lib/conferencia";
 
 export const Route = createFileRoute("/owner/historico")({
   component: Historico,
@@ -171,6 +172,7 @@ function Historico() {
           const status = statusTurno(t, products);
           const diff = arrec - esp;
           const consumoTotal = Object.values(t.items).reduce((s, it) => s + (it.consumo || 0), 0);
+          const recontados = recontagensDoTurno(t);
           return (
             <Fragment key={t.id}>
             <div className="bg-card border border-border rounded-lg p-3">
@@ -200,6 +202,14 @@ function Historico() {
                 </span>
                 <span className="text-muted-foreground">{Math.abs(diff) < 0.5 ? " · conferido" : diff > 0 ? " · sobrou" : " · faltou"}</span>
               </div>
+              {recontados.length > 0 && (
+                <div className="text-[11px] mt-1 text-warning" data-recontado>
+                  🔁 Recontado no fechamento: {recontados.map((r) => {
+                    const nome = products.find((p) => p.id === r.pid)?.name ?? r.pid;
+                    return `${nome} ${r.antes ?? "—"} → ${r.depois}`;
+                  }).join(" · ")}
+                </div>
+              )}
             </div>
             {/* Lista do mais novo para o mais antigo: o quadro do par fica entre os dois turnos */}
             {par && par.depois.id === t.id && (
