@@ -69,10 +69,11 @@ export function chegadaForaDoNormal(state: State, t: Turno, pid: string, n: numb
 export const LIMITE_RECONTAGEM_CAIXA = 30;
 export const limiteRecontagemCaixa = (_esperado: number) => LIMITE_RECONTAGEM_CAIXA;
 
-// 2 suspeitos + 2 aleatórios, mostrados na ordem da lista de produtos (ninguém sabe quais são os suspeitos).
+// Só os suspeitos (até 4), na ordem da lista de produtos, sem dizer o motivo — pedido do dono: simples e rápido.
 // Sobrou dinheiro → a sobra deve ter sido contada a MAIS: suspeitos são os que venderam MENOS que o normal.
 // Faltou dinheiro → suspeitos são os que venderam MAIS que o normal. Pesa o preço (erro em produto caro pesa mais).
-export function produtosParaRecontar(state: State, t: Turno, diferenca: number, sorteio: () => number = Math.random): string[] {
+export const MAX_RECONTAR = 4;
+export function produtosParaRecontar(state: State, t: Turno, diferenca: number): string[] {
   const produtos = getAllProducts(state);
   const cands = produtos.filter((p) => p.saleable && p.price > 0 && t.items[p.id] && t.items[p.id].sobra != null);
   const sobrou = diferenca > 0;
@@ -88,12 +89,10 @@ export function produtosParaRecontar(state: State, t: Turno, diferenca: number, 
     return ((sobrou ? (it.sobra ?? 0) : vendido) * p.price) / 100;
   };
   const ordenados = cands.map((p) => ({ id: p.id, s: pontuar(p) })).sort((a, b) => b.s - a.s);
-  const suspeitos = ordenados.filter((x) => x.s > 0).slice(0, 2).map((x) => x.id);
+  const suspeitos = ordenados.filter((x) => x.s > 0).slice(0, MAX_RECONTAR).map((x) => x.id);
+  // nenhum suspeito claro: os 2 que mais pesam
   for (const x of ordenados) { if (suspeitos.length >= 2) break; if (!suspeitos.includes(x.id)) suspeitos.push(x.id); }
-  const resto = cands.map((p) => p.id).filter((id) => !suspeitos.includes(id));
-  const aleatorios: string[] = [];
-  while (aleatorios.length < 2 && resto.length > 0) aleatorios.push(resto.splice(Math.floor(sorteio() * resto.length), 1)[0]);
-  const escolhidos = new Set([...suspeitos, ...aleatorios]);
+  const escolhidos = new Set(suspeitos);
   return produtos.filter((p) => escolhidos.has(p.id)).map((p) => p.id);
 }
 

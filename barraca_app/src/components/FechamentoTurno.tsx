@@ -437,7 +437,6 @@ export function FechamentoTurno({ onClosed }: { onClosed: (t: Turno) => void }) 
             {modoCaixa ? (
               <p className="text-xs" id="recontagem-caixa">
                 <b>Conferência do fechamento.</b> Conte de novo <b>agora</b> estes produtos e digite a <b>SOBRA</b> que você contou.
-                Confira também a <b>CHEGADA</b> (o que chegou de verdade neste turno).
               </p>
             ) : (
               <p className="text-xs">
@@ -452,11 +451,12 @@ export function FechamentoTurno({ onClosed }: { onClosed: (t: Turno) => void }) 
               return (
                 <div key={pid} className="bg-background border border-border rounded-lg p-2 space-y-1.5">
                   <div className="text-xs font-semibold">{prod?.name ?? pid}{fora && <span className="text-warning font-normal"> · vendeu {fora.vendido} (normal {fora.normalDe === fora.normalAte ? fora.normalAte : `${fora.normalDe} a ${fora.normalAte}`})</span>}</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="flex flex-col text-[10px] text-muted-foreground uppercase">Chegada
+                  <div className={`grid gap-2 ${modoCaixa ? "grid-cols-1" : "grid-cols-2"}`}>
+                    {/* Na conferência do caixa só a sobra: a chegada fica como já foi lançada */}
+                    {!modoCaixa && <label className="flex flex-col text-[10px] text-muted-foreground uppercase">Chegada
                       <BufferedNumberInput value={v.chegada} decimal={prod?.decimal} className="h-9 text-center" aria-label={`Chegada de ${prod?.name} (recontagem)`}
                         onChange={(n) => setRecontagem({ ...recontagem, [pid]: { ...v, chegada: n } })} />
-                    </label>
+                    </label>}
                     <label className="flex flex-col text-[10px] text-muted-foreground uppercase">Sobra (contagem nova)
                       <input type="text" inputMode={prod?.decimal ? "decimal" : "numeric"} aria-label={`Sobra de ${prod?.name} (recontagem)`}
                         className="h-9 rounded-md px-2 text-sm mono text-center border bg-input border-border"
