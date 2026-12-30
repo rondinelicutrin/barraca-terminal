@@ -1,13 +1,13 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { useStore, veResultadoCaixa, turnoFechadoNoBanco, getAllProducts, esperadoTurno, arrecadadoTurno, nomeMaquina, ehSoConsumo, sobraOverflow, maqAbaixoDaBase, valorComparadoMaq, buscarHistoricoRecente, turnoAnteriorDe, mudancasDeHeranca, type Turno, type TaxasMaquininha } from "@/lib/store";
+import { useStore, veResultadoCaixa, turnoFechadoNoBanco, getAllProducts, esperadoTurno, arrecadadoTurno, nomeMaquina, ehSoConsumo, sobraOverflow, maqAbaixoDaBase, valorComparadoMaq, realMaq, buscarHistoricoRecente, turnoAnteriorDe, mudancasDeHeranca, type Turno, type TaxasMaquininha } from "@/lib/store";
 import { BRL, shiftLabel } from "@/lib/format";
 import { ConsumoTurnoEditor, DescarteTurnoEditor } from "@/components/ConsumoTurnoEditor";
 import { TopBar } from "@/components/Shell";
 import { EXCLUIR_DO_TOTAL_PASTEL } from "@/lib/products";
 import { Button } from "@/components/ui/button";
 import { processar, descartarPendentes } from "@/lib/fila";
-import { vendasForaDoNormal } from "@/lib/conferencia";
+import { vendasForaDoNormal, limiteRecontagemCaixa, produtosParaRecontar, chaveRecontado, PREFIXO_RECONTADO } from "@/lib/conferencia";
 import { BufferedNumberInput } from "@/components/ui/buffered-number-input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { montarRelatorioSobras, type GrupoEntradas } from "@/lib/relatorio-sobras";
@@ -270,6 +270,24 @@ export function FechamentoTurno({ onClosed }: { onClosed: (t: Turno) => void }) 
     // Venda fora do normal: antes de fechar, pede para RECONTAR esses produtos (sobra e chegada). Quem já foi
     // recontado agora não é pedido de novo (se a venda foi mesmo alta, a contagem confirmada vale).
     const pedir = foraDoNormal.filter((f) => !recontados.includes(f.pid));
+    // Versão 72: maquininhas somando mais que tudo o que foi vendido em produtos → quase sempre é valor de
+    // outro dia/turno lançado junto. Pede para conferir no aplicativo da maquininha (sem mostrar valores).
+    const cartoes = realMaq(t.caixa.maq1, t.shift) + (t.caixa.maq2Ativa ? realMaq(t.caixa.maq2, t.shift) : 0);
+    if (!maqConferida && cartoes > esperado + 0.5) {
+      if (!confirm(`ATENÇÃO: CONFIRA AS MAQUININHAS.\n\n` +
+        `Abra o aplicativo de cada maquininha e veja se o valor lançado é só DESTE TURNO ` +
+        `(do início do turno até agora${t.shift === "noite" ? `; à noite, separado em "até 00:00" e "após 00:00"` : ""}), ` +
+        `sem vendas de outro dia ou de outro turno.\n\n` +
+        `OK = conferi e os valores estão certos\nCancelar = vou corrigir no menu Turno → Caixa`)) return;
+      setMaqConferida(true);
+    }
+    // Versão 72: caixa não bate (falta ou sobra acima de R$ 50 ou 3% do esperado) → recontar 4 produtos, às cegas
+    if (!recontouCaixa && Math.abs(diff) > limiteRecontagemCaixa(esperado)) {
+      const lista = [...new Set([...pedir.map((f) => f.pid), ...produtosParaRecontar(state, t, diff)])];
+      setModoCaixa(true);
+      setRecontagem(Object.fromEntries(lista.map((pid) => [pid, { chegada: t.items[pid]?.chegada ?? 0, sobra: null }])));
+      return;
+    }
     if (pedir.length > 0) {
       setRecontagem(Object.fromEntries(pedir.map((f) => [f.pid, { chegada: t.items[f.pid]?.chegada ?? 0, sobra: null }])));
       return;
@@ -282,6 +300,9 @@ export function FechamentoTurno({ onClosed }: { onClosed: (t: Turno) => void }) 
   // Recontagem dos produtos com venda fora do normal: produto → chegada (pode corrigir) e sobra (contada de novo)
   const [recontagem, setRecontagem] = useState<Record<string, { chegada: number; sobra: number | null }> | null>(null);
   const [recontados, setRecontados] = useState<string[]>([]);
+  const [maqConferida, setMaqConferida] = useState(false);
+  const [modoCaixa, setModoCaixa] = useState(false);       // recontagem pedida porque o caixa não bateu
+  const [recontouCaixa, setRecontouCaixa] = useState(false);
   const confirmarRecontagem = () => {
     if (!recontagem) return;
     const nomeDe = (pid: string) => products.find((p) => p.id === pid)?.name ?? pid;
@@ -295,6 +316,14 @@ export function FechamentoTurno({ onClosed }: { onClosed: (t: Turno) => void }) 
         alert(`${nomeDe(pid)}: a sobra (${v.sobra}) não pode ser maior que entrada + chegada − consumo/descarte (${disp}). Confira a chegada e a contagem.`);
         return;
       }
+    }
+    if (modoCaixa) {
+      // Anota no próprio fechamento o que foi recontado (antes → depois); não cria outro fechamento
+      const campos = Object.fromEntries(Object.entries(t.caixa.camposPreenchidos ?? {}).filter(([k]) => !k.startsWith(PREFIXO_RECONTADO)));
+      for (const [pid, v] of Object.entries(recontagem)) if (t.items[pid]) campos[chaveRecontado(pid, t.items[pid].sobra ?? null, v.sobra as number)] = true;
+      dispatch({ type: "UPDATE_CAIXA", patch: { camposPreenchidos: campos } });
+      setRecontouCaixa(true);
+      setModoCaixa(false);
     }
     for (const [pid, v] of Object.entries(recontagem)) {
       if (t.items[pid]) dispatch({ type: "UPDATE_ITEM", productId: pid, patch: { chegada: v.chegada, sobra: v.sobra } });
@@ -401,17 +430,25 @@ export function FechamentoTurno({ onClosed }: { onClosed: (t: Turno) => void }) 
       )}
 
       <Button className="w-full" onClick={closeShift}>Fechar turno</Button>
-      <Dialog open={recontagem != null} onOpenChange={(v) => { if (!v) setRecontagem(null); }}>
+      <Dialog open={recontagem != null} onOpenChange={(v) => { if (!v) { setRecontagem(null); setModoCaixa(false); } }}>
         <DialogContent className="max-w-[440px] max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Conte de novo antes de fechar</DialogTitle></DialogHeader>
           <div className="space-y-3 text-sm" id="recontagem">
-            <p className="text-xs">
-              Estes produtos tiveram <b>venda fora do normal</b>. Conte de novo <b>agora</b> e digite a <b>SOBRA</b> que você contou.
-              Confira também a <b>CHEGADA</b> (o que chegou de verdade neste turno).
-            </p>
+            {modoCaixa ? (
+              <p className="text-xs" id="recontagem-caixa">
+                <b>Conferência do fechamento.</b> Conte de novo <b>agora</b> estes produtos e digite a <b>SOBRA</b> que você contou.
+                Confira também a <b>CHEGADA</b> (o que chegou de verdade neste turno).
+              </p>
+            ) : (
+              <p className="text-xs">
+                Estes produtos tiveram <b>venda fora do normal</b>. Conte de novo <b>agora</b> e digite a <b>SOBRA</b> que você contou.
+                Confira também a <b>CHEGADA</b> (o que chegou de verdade neste turno).
+              </p>
+            )}
             {recontagem && Object.entries(recontagem).map(([pid, v]) => {
               const prod = products.find((p) => p.id === pid);
-              const fora = foraDoNormal.find((f) => f.pid === pid);
+              // Na conferência do caixa não mostra nada que indique qual produto é suspeito
+              const fora = modoCaixa ? undefined : foraDoNormal.find((f) => f.pid === pid);
               return (
                 <div key={pid} className="bg-background border border-border rounded-lg p-2 space-y-1.5">
                   <div className="text-xs font-semibold">{prod?.name ?? pid}{fora && <span className="text-warning font-normal"> · vendeu {fora.vendido} (normal {fora.normalDe === fora.normalAte ? fora.normalAte : `${fora.normalDe} a ${fora.normalAte}`})</span>}</div>

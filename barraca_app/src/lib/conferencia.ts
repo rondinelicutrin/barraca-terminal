@@ -63,3 +63,49 @@ export function chegadaForaDoNormal(state: State, t: Turno, pid: string, n: numb
   const p80 = percentil(comChegada, 0.8);
   return n > Math.max(p80 * 1.6, p80 + 6) ? { nunca: false, normalAte: p80 } : null;
 }
+
+// ───── Versão 72: caixa que não bate → recontar 4 produtos (às cegas) ─────
+// Limite: R$ 30 de diferença (falta ou sobra), pedido do dono.
+export const LIMITE_RECONTAGEM_CAIXA = 30;
+export const limiteRecontagemCaixa = (_esperado: number) => LIMITE_RECONTAGEM_CAIXA;
+
+// 2 suspeitos + 2 aleatórios, mostrados na ordem da lista de produtos (ninguém sabe quais são os suspeitos).
+// Sobrou dinheiro → a sobra deve ter sido contada a MAIS: suspeitos são os que venderam MENOS que o normal.
+// Faltou dinheiro → suspeitos são os que venderam MAIS que o normal. Pesa o preço (erro em produto caro pesa mais).
+export function produtosParaRecontar(state: State, t: Turno, diferenca: number, sorteio: () => number = Math.random): string[] {
+  const produtos = getAllProducts(state);
+  const cands = produtos.filter((p) => p.saleable && p.price > 0 && t.items[p.id] && t.items[p.id].sobra != null);
+  const sobrou = diferenca > 0;
+  const pontuar = (p: (typeof cands)[number]) => {
+    const it = t.items[p.id];
+    const vendido = vendeu(it) ?? 0;
+    const am = amostras(state, t, p.id, "vendido");
+    if (am.length >= MIN_AMOSTRAS) {
+      const normal = percentil(am, 0.5);
+      return (sobrou ? normal - vendido : vendido - normal) * p.price;
+    }
+    // sem histórico: produtos de maior valor em estoque (sobrou) ou de maior venda (faltou), com peso pequeno
+    return ((sobrou ? (it.sobra ?? 0) : vendido) * p.price) / 100;
+  };
+  const ordenados = cands.map((p) => ({ id: p.id, s: pontuar(p) })).sort((a, b) => b.s - a.s);
+  const suspeitos = ordenados.filter((x) => x.s > 0).slice(0, 2).map((x) => x.id);
+  for (const x of ordenados) { if (suspeitos.length >= 2) break; if (!suspeitos.includes(x.id)) suspeitos.push(x.id); }
+  const resto = cands.map((p) => p.id).filter((id) => !suspeitos.includes(id));
+  const aleatorios: string[] = [];
+  while (aleatorios.length < 2 && resto.length > 0) aleatorios.push(resto.splice(Math.floor(sorteio() * resto.length), 1)[0]);
+  const escolhidos = new Set([...suspeitos, ...aleatorios]);
+  return produtos.filter((p) => escolhidos.has(p.id)).map((p) => p.id);
+}
+
+// Anotação da recontagem no próprio fechamento (sem coluna nova no banco): chave "recontado:<produto>:<antes>><depois>"
+export const PREFIXO_RECONTADO = "recontado:";
+export const chaveRecontado = (pid: string, antes: number | null, depois: number) => `${PREFIXO_RECONTADO}${pid}:${antes ?? ""}>${depois}`;
+export function recontagensDoTurno(t: Turno): { pid: string; antes: number | null; depois: number }[] {
+  return Object.keys(t.caixa.camposPreenchidos ?? {})
+    .filter((k) => k.startsWith(PREFIXO_RECONTADO))
+    .map((k) => {
+      const [pid, valores] = k.slice(PREFIXO_RECONTADO.length).split(":");
+      const [a, d] = (valores ?? "").split(">");
+      return { pid, antes: a === "" ? null : Number(a), depois: Number(d) };
+    });
+}
